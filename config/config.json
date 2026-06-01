@@ -1,0 +1,41 @@
+{
+  "network": {
+    "rpcUrl": "https://dev-kwala-rpc-node.p2eppl.com",
+    "chainId": 1910
+  },
+  "contract": {
+    "address": "0xc15738e70e23f8545928f12a0c2a263812bf708f"
+  },
+  "deployment": {
+    "gasPrice": "1000000000",
+    "gasLimit": "3000000"
+  },
+  "api": {
+    "statusApiBase": "https://dev-kwala-web2-backend.p2eppl.com/workflow",
+    "chaincodeApiBase": "https://dev-kwala-web2-backend.p2eppl.com/workflow/chaincode",
+    "actionLogApiBase": "https://dev-kwala-web2-backend.p2eppl.com/workflow/actionLog/view/list",
+    "statusCheckInterval": 5000,
+    "maxStatusChecks": 60
+  },
+  "performance": {
+    "requestsPerSecond": 1,
+    "totalDurationSeconds": 1,
+    "delayBetweenDeployments": 0
+  },
+  "airflow": {
+    "url": "http://13.126.129.164:8080/",
+    "username": "admin",
+    "password": "admin",
+    "apiVersion": "v1",
+    "verificationEnabled": true
+  },
+  "results": {
+    "outputDirectory": "./results",
+    "fileFormat": "json"
+  },
+  "aws": {
+    "region": "ap-south-1",
+    "senderEmail": "kwala-automation@kalp.network",
+    "recipientEmails": [ "mohit.gupta@mai.io", "shahabnawaz500@gmail.com", "manish.pandey@kalp.studio","arun.tyagi@mai.io", "satheesh.srinivasan@mai.io", "shubham.agarwal@mai.io", "Shubham.Raj@mai.io", "ritesh.bhatt@mai.io", "Rajat.Bahuguna@kalp.studio" ] 
+  }
+}

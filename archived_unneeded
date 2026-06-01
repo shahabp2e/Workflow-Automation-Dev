@@ -1,0 +1,286 @@
+# Action Verification Status - Data Flow
+
+## 📊 Complete Flow Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         ACTION VERIFICATION FLOW                         │
+└─────────────────────────────────────────────────────────────────────────┘
+
+1️⃣ SOURCE: KWALA Backend API
+   ┌──────────────────────────────────────────────────────────────────┐
+   │  https://kwala-test.kalp.network/workflow/actionLog/view/list/   │
+   │  {deployerAddress}                                                │
+   │                                                                    │
+   │  Returns: JSON with action_logs array                             │
+   │  [{                                                                │
+   │    workflow_id: "WorkflowName",                                   │
+   │    action_id: "unique_action_id",                                 │
+   │    chain_id: 1905,                                                │
+   │    success: true/false,                                           │
+   │    execution_time: "0.5s",                                        │
+   │    gas_fees: "0.001 ETH",                                         │
+   │    error: "error message or null",                                │
+   │    created_at: timestamp,                                         │
+   │    next_run: timestamp                                            │
+   │  }, ...]                                                           │
+   └──────────────────────────────────────────────────────────────────┘
+                                    ↓
+
+2️⃣ FETCHER: ActionVerifier.fetchActionLogs()
+   ┌──────────────────────────────────────────────────────────────────┐
+   │  File: src/ActionVerifier.js (lines 111-135)                     │
+   │                                                                    │
+   │  • Called once per deployer (not per workflow)                    │
+   │  • Cached in Map: actionLogsCache.set(deployer, logs)             │
+   │  • Returns: Array of all action logs for that deployer            │
+   └──────────────────────────────────────────────────────────────────┘
+                                    ↓
+
+3️⃣ PROCESSOR: ActionVerifier.verifyMultipleWorkflows()
+   ┌──────────────────────────────────────────────────────────────────┐
+   │  File: src/ActionVerifier.js (lines 222-325)                     │
+   │                                                                    │
+   │  For each workflow with WORKFLOW_DEPLOYED status:                 │
+   │  1. Filter logs: logs.filter(log => log.workflow_id === name)    │
+   │  2. Count: successfulActions, failedActions, actionCount          │
+   │  3. Determine STATUS:                                             │
+   │                                                                    │
+   │     IF actionCount === 0:                                         │
+   │        ➜ verificationStatus = 'NO_ACTIONS_FOUND'                 │
+   │        ➜ verificationMessage = 'No actions executed yet...'      │
+   │                                                                    │
+   │     ELSE IF all actions have success = true:                      │
+   │        ➜ verificationStatus = 'VERIFIED_SUCCESS'                 │
+   │        ➜ verificationMessage = 'All X action(s) succeeded.'      │
+   │                                                                    │
+   │     ELSE (some actions failed):                                   │
+   │        ➜ verificationStatus = 'VERIFIED_WITH_FAILURES'           │
+   │        ➜ verificationMessage = 'X succeeded, Y failed.'          │
+   │                                                                    │
+   │  4. Build verification object with actionDetails array            │
+   └──────────────────────────────────────────────────────────────────┘
+                                    ↓
+
+4️⃣ STORAGE: ResultsManager.results
+   ┌──────────────────────────────────────────────────────────────────┐
+   │  File: index.js (lines 507-513)                                  │
+   │                                                                    │
+   │  const actionVerifications = await this.actionVerifier            │
+   │      .verifyMultipleWorkflows(...)                                │
+   │                                                                    │
+   │  this.resultsManager.results.actionVerifications =                │
+   │      actionVerifications                                          │
+   │                                                                    │
+   │  Structure:                                                        │
+   │  [{                                                                │
+   │    workflowName: "WorkflowName",                                  │
+   │    deployer: "0x123...",                                          │
+   │    chainId: 1905,                                                 │
+   │    triggerType: "Immediate + TimeInterval: 60",                   │
+   │    verificationStatus: "VERIFIED_SUCCESS" | ...                   │
+   │    verificationMessage: "All 3 action(s) succeeded.",             │
+   │    actionsFound: true,                                            │
+   │    actionCount: 3,                                                │
+   │    successfulActions: 3,                                          │
+   │    failedActions: 0,                                              │
+   │    actionDetails: [{ actionId, chainId, success, ... }, ...]      │
+   │  }, ...]                                                           │
+   └──────────────────────────────────────────────────────────────────┘
+                                    ↓
+
+5️⃣ DISPLAY: Excel Report Generation
+   ┌──────────────────────────────────────────────────────────────────┐
+   │  File: src/FeatureMatrixReportGenerator.js                       │
+   │                                                                    │
+   │  A) Action Verification Sheet (line 521)                          │
+   │     • Shows ALL workflows (success + failures)                    │
+   │     • Columns: Workflow, Deployer, Chain, Trigger, Status,        │
+   │       Action Count, Successful, Failed, Last Execution, Message   │
+   │                                                                    │
+   │  B) Failed Actions Sheet (line 930)                               │
+   │     • Shows ONLY failed actions                                   │
+   │     • Filters: actionDetails.filter(a => !a.success)              │
+   │     • Columns: Workflow, Action ID, Chain, Execute After,         │
+   │       Repeat Every, Trigger Type, Execution Time, Gas Fees,       │
+   │       Error Message, Timestamp, Next Run, Status                  │
+   └──────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🔍 Three Verification Statuses
+
+### ✅ VERIFIED_SUCCESS
+**Condition:** `actionCount > 0 && allSuccessful === true`
+```javascript
+verification.allSuccessful = workflowActions.every(a => a.success);
+```
+- All actions executed
+- All actions have `success: true`
+- No errors
+
+### ⏳ NO_ACTIONS_FOUND
+**Condition:** `actionCount === 0`
+```javascript
+if (workflowActions.length === 0)
+```
+- API returned no actions for this workflow
+- Could mean:
+  - Trigger conditions not yet met
+  - Workflow deployed but not yet triggered
+  - Time interval not elapsed
+
+### ⚠️ VERIFIED_WITH_FAILURES
+**Condition:** `actionCount > 0 && some actions failed`
+```javascript
+else { // Some actions found, but not all successful
+```
+- Some actions executed
+- At least one action has `success: false`
+- Error details in `action.error` field
+
+---
+
+## 📡 API Response Example
+
+**Request:**
+```
+GET https://kwala-test.kalp.network/workflow/actionLog/view/list/0x9f67fd437c2b2e54908bf68feda0b8bc1e84c962
+```
+
+**Response:**
+```json
+{
+  "action_logs": [
+    {
+      "workflow_id": "BlockNumber_TimeInterval_ActionDeploySmartContract",
+      "action_id": "action_001",
+      "chain_id": 1905,
+      "success": true,
+      "execution_time": "0.5s",
+      "gas_fees": "0.001 ETH",
+      "error": null,
+      "created_at": 1733234567,
+      "next_run": 1733234627
+    },
+    {
+      "workflow_id": "Event_TimeInterval_DeployActionSC",
+      "action_id": "action_002",
+      "chain_id": 1905,
+      "success": false,
+      "execution_time": "0.3s",
+      "gas_fees": "0.0005 ETH",
+      "error": "Transaction reverted: insufficient balance",
+      "created_at": 1733234570,
+      "next_run": null
+    }
+  ]
+}
+```
+
+---
+
+## 💡 Key Points
+
+1. **Single API Call per Deployer**
+   - Not per workflow - efficient batching
+   - All workflows for same deployer fetched once
+
+2. **Filtering by Workflow ID**
+   ```javascript
+   const workflowActions = actionLogs.filter(log => 
+       log.workflow_id === workflowName
+   );
+   ```
+
+3. **Status Logic is Deterministic**
+   - No actions → `NO_ACTIONS_FOUND`
+   - All success → `VERIFIED_SUCCESS`
+   - Any failure → `VERIFIED_WITH_FAILURES`
+
+4. **Only Checks WORKFLOW_DEPLOYED Workflows**
+   ```javascript
+   const workflowDeployedResults = [...(workflowResults.activated || [])]
+       .filter(result => result.success === true && 
+                         result.workflowDeployed === true);
+   ```
+
+5. **Cached for Session**
+   ```javascript
+   this.actionLogsCache.set(deployer, actionLogs);
+   ```
+   - Prevents duplicate API calls
+   - Cleared on new test run
+
+---
+
+## 🔗 Code References
+
+| Component | File | Lines | Purpose |
+|-----------|------|-------|---------|
+| API Call | `src/ActionVerifier.js` | 111-135 | Fetches action logs from KWALA backend |
+| Processing | `src/ActionVerifier.js` | 222-325 | Filters, analyzes, determines status |
+| Storage | `index.js` | 507-513 | Stores in results.actionVerifications |
+| Excel Display | `src/FeatureMatrixReportGenerator.js` | 521-687 | Action Verification sheet |
+| Excel Failures | `src/FeatureMatrixReportGenerator.js` | 930-1040 | Failed Actions sheet |
+
+---
+
+## 🧪 Testing Status Calculation
+
+```javascript
+// Example data from API
+const actionLogs = [
+    { workflow_id: "Workflow1", success: true },
+    { workflow_id: "Workflow1", success: true },
+    { workflow_id: "Workflow1", success: true }
+];
+
+// Filter for Workflow1
+const workflowActions = actionLogs.filter(log => log.workflow_id === "Workflow1");
+// Result: 3 actions
+
+// Calculate
+const allSuccessful = workflowActions.every(a => a.success);
+// Result: true (all 3 have success: true)
+
+// Determine status
+if (workflowActions.length === 0) {
+    status = "NO_ACTIONS_FOUND";
+} else if (allSuccessful) {
+    status = "VERIFIED_SUCCESS";  // ← This will be selected
+} else {
+    status = "VERIFIED_WITH_FAILURES";
+}
+```
+
+---
+
+## 📊 Where to See Status
+
+1. **Console Output** (during test run)
+   ```
+   ✅ Workflow1: All 3 action(s) executed successfully.
+   ⏳ Workflow2: No actions executed yet. Trigger conditions may not be met.
+   ⚠️ Workflow3: 2 succeeded, 1 failed.
+   ```
+
+2. **JSON File** (`results/performance_test_results.json`)
+   ```json
+   "actionVerifications": [
+     {
+       "workflowName": "Workflow1",
+       "verificationStatus": "VERIFIED_SUCCESS",
+       "verificationMessage": "All 3 action(s) executed successfully."
+     }
+   ]
+   ```
+
+3. **Excel - Action Verification Sheet**
+   - Column J: "Verification Status"
+   - Column K: "Verification Message"
+
+4. **Excel - Failed Actions Sheet**
+   - Only shows actions where `success: false`
+   - Empty if all actions successful

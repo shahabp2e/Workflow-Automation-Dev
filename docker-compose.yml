@@ -1,0 +1,20 @@
+services:
+  kwala-tester:
+    build: .
+    image: kwala-workflow-tester:latest
+    container_name: kwala_tester
+    
+    # Mount volumes to map local folders to the container
+    volumes:
+      # 1. Configs: Maps your local config folder (with credentials) into the container
+      - ./config:/app/config
+      
+      # 2. Data: Maps your local YAML workflows/data into the container
+      - ./data:/app/data
+      
+      # 3. Results: Maps the container's output back to your local folder
+      - ./results:/app/results
+
+    # Set environment to production
+    environment:
+      - NODE_ENV=production
